@@ -167,6 +167,27 @@ Describe 'Basic ThreadJob Tests' -Tags 'CI' {
         $results[9] | Should -Be "Hello 9"
     }
 
+    It 'Runs a script with wildcard characters in its name using <Parameter>' -TestCases @(
+        @{ Parameter = 'LiteralPath' }
+        @{ Parameter = 'PSPath' }
+        @{ Parameter = 'LP' }
+    ) {
+        param($Parameter)
+
+        $path = Join-Path $TestDrive 'Test [1].ps1'
+        Set-Content -LiteralPath $path -Value 'param($message); "Literal: $message"'
+        Set-Content -LiteralPath (Join-Path $TestDrive 'Test 1.ps1') -Value '"Wildcard match"'
+        $parameters = @{ $Parameter = $path }
+
+        $job = Start-ThreadJob @parameters -ArgumentList 'Hello' -ErrorAction Stop
+        $job | Receive-Job -Wait -ErrorAction Stop | Should -BeExactly 'Literal: Hello'
+    }
+
+    It 'rejects wildcard characters with FilePath' {
+        $path = Join-Path $TestDrive 'Test [1].ps1'
+        { Start-ThreadJob -FilePath $path -ErrorAction Stop } | Should -Throw 'FilePath cannot contain wildcards.'
+    }
+
     It 'ThreadJob with ScriptFile and Initialization script' {
 
         $job = Start-ThreadJob -FilePath $scriptFilePath1 -Initialization { "Goodbye" }

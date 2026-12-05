@@ -26,6 +26,13 @@ Start-ThreadJob [-FilePath] <String> [-Name <String>] [-InitializationScript <Sc
  [<CommonParameters>]
 ```
 
+### LiteralPath
+```
+Start-ThreadJob -LiteralPath <String> [-Name <String>] [-InitializationScript <ScriptBlock>]
+ [-InputObject <PSObject>] [-ArgumentList <Object[]>] [-ThrottleLimit <Int32>] [-StreamingHost <PSHost>]
+ [<CommonParameters>]
+```
+
 ## DESCRIPTION
 This command starts a PowerShell job running in a separate thread.
 It is similar to the 'Start-Job' command, except that it runs the job in a different thread
@@ -136,6 +143,22 @@ Required: False
 Position: Named
 Default value: None
 Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
+
+### -LiteralPath
+Specifies the path to a `.ps1` script to run. The path is used exactly as typed, including any
+characters that PowerShell normally treats as wildcards.
+
+```yaml
+Type: String
+Parameter Sets: LiteralPath
+Aliases: PSPath, LP
+
+Required: True
+Position: Named
+Default value: None
+Accept pipeline input: False
 Accept wildcard characters: False
 ```
 

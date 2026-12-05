@@ -35,6 +35,7 @@ namespace Microsoft.PowerShell.ThreadJob
 
         private const string ScriptBlockParameterSet = "ScriptBlock";
         private const string FilePathParameterSet = "FilePath";
+        private const string LiteralPathParameterSet = "LiteralPath";
 
         [Parameter(ParameterSetName = ScriptBlockParameterSet, Mandatory=true, Position=0)]
         [Alias("Command")]
@@ -45,33 +46,32 @@ namespace Microsoft.PowerShell.ThreadJob
         [ValidateNotNullOrEmpty]
         public string FilePath { get; set; }
 
-        [Parameter(ParameterSetName = ScriptBlockParameterSet)]
-        [Parameter(ParameterSetName = FilePathParameterSet)]
+        [Parameter(ParameterSetName = LiteralPathParameterSet, Mandatory = true)]
+        [Alias("PSPath", "LP")]
+        [ValidateNotNullOrEmpty]
+        public string LiteralPath { get; set; }
+
+        [Parameter]
         [ValidateNotNullOrEmpty]
         public string Name { get; set; }
 
-        [Parameter(ParameterSetName = ScriptBlockParameterSet)]
-        [Parameter(ParameterSetName = FilePathParameterSet)]
+        [Parameter]
         [ValidateNotNull]
         public ScriptBlock InitializationScript { get; set; }
 
-        [Parameter(ParameterSetName = ScriptBlockParameterSet, ValueFromPipeline=true)]
-        [Parameter(ParameterSetName = FilePathParameterSet, ValueFromPipeline=true)]
+        [Parameter(ValueFromPipeline = true)]
         [ValidateNotNull]
         public PSObject InputObject { get; set; }
 
-        [Parameter(ParameterSetName = ScriptBlockParameterSet)]
-        [Parameter(ParameterSetName = FilePathParameterSet)]
+        [Parameter]
         [Alias("Args")]
         public Object[] ArgumentList { get; set; }
 
-        [Parameter(ParameterSetName = ScriptBlockParameterSet)]
-        [Parameter(ParameterSetName = FilePathParameterSet)]
+        [Parameter]
         [ValidateRange(1, 1000000)]
         public int ThrottleLimit { get; set; }
 
-        [Parameter(ParameterSetName = ScriptBlockParameterSet)]
-        [Parameter(ParameterSetName = FilePathParameterSet)]
+        [Parameter]
         public PSHost StreamingHost { get; set; }
 
         #endregion
@@ -88,7 +88,7 @@ namespace Microsoft.PowerShell.ThreadJob
             }
             else
             {
-                _command = FilePath;
+                _command = LiteralPath ?? FilePath;
             }
 
             try
@@ -106,16 +106,9 @@ namespace Microsoft.PowerShell.ThreadJob
 
             if (!_processFirstRecord)
             {
-                if (StreamingHost != null)
-                {
-                    _threadJob = new ThreadJob(Name, _command, ScriptBlock, FilePath, InitializationScript, ArgumentList,
-                                               InputObject, this, _currentLocationPath, StreamingHost);
-                }
-                else
-                {
-                    _threadJob = new ThreadJob(Name, _command, ScriptBlock, FilePath, InitializationScript, ArgumentList,
-                                               InputObject, this, _currentLocationPath);
-                }
+                _threadJob = new ThreadJob(Name, _command, ScriptBlock, LiteralPath ?? FilePath, InitializationScript, ArgumentList,
+                                           InputObject, this, _currentLocationPath, StreamingHost,
+                                           literalPath: ParameterSetName == LiteralPathParameterSet);
 
                 ThreadJob.StartJob(_threadJob, ThrottleLimit);
                 WriteObject(_threadJob);
@@ -584,6 +577,22 @@ namespace Microsoft.PowerShell.ThreadJob
             PSCmdlet psCmdlet,
             string currentLocationPath,
             PSHost streamingHost)
+            : this(name, command, sb, filePath, initSb, argumentList, inputObject, psCmdlet, currentLocationPath, streamingHost, literalPath: false)
+        {
+        }
+
+        internal ThreadJob(
+            string name,
+            string command,
+            ScriptBlock sb,
+            string filePath,
+            ScriptBlock initSb,
+            object[] argumentList,
+            PSObject inputObject,
+            PSCmdlet psCmdlet,
+            string currentLocationPath,
+            PSHost streamingHost,
+            bool literalPath)
             : base(command, name)
         {
             _sb = sb;
@@ -604,7 +613,7 @@ namespace Microsoft.PowerShell.ThreadJob
             // Get script block to run.
             if (!string.IsNullOrEmpty(_filePath))
             {
-                _sb = GetScriptBlockFromFile(_filePath, psCmdlet);
+                _sb = GetScriptBlockFromFile(_filePath, psCmdlet, literalPath);
                 if (_sb == null)
                 {
                     throw new InvalidOperationException("Unable to parse script file.");
@@ -1081,9 +1090,9 @@ namespace Microsoft.PowerShell.ThreadJob
             _ps.BeginInvoke<object, PSObject>(_input, _output);
         }
 
-        private ScriptBlock GetScriptBlockFromFile(string filePath, PSCmdlet psCmdlet)
+        private ScriptBlock GetScriptBlockFromFile(string filePath, PSCmdlet psCmdlet, bool literalPath)
         {
-            if (WildcardPattern.ContainsWildcardCharacters(filePath))
+            if (!literalPath && WildcardPattern.ContainsWildcardCharacters(filePath))
             {
                 throw new ArgumentException("FilePath cannot contain wildcards.");
             }
@@ -1093,8 +1102,19 @@ namespace Microsoft.PowerShell.ThreadJob
                 throw new ArgumentException("Invalid file path extension.  Extension should be .ps1.");
             }
 
-            ProviderInfo provider = null;
-            string resolvedPath = psCmdlet.GetResolvedProviderPathFromPSPath(filePath, out provider).FirstOrDefault();
+            string resolvedPath;
+            if (literalPath)
+            {
+                resolvedPath = psCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath(filePath, out ProviderInfo provider, out _);
+                if (provider.Name != "FileSystem")
+                {
+                    throw new ArgumentException("LiteralPath must refer to a file system path.");
+                }
+            }
+            else
+            {
+                resolvedPath = psCmdlet.GetResolvedProviderPathFromPSPath(filePath, out _).FirstOrDefault();
+            }
             if (!string.IsNullOrEmpty(resolvedPath))
             {
                 Token[] tokens;
